@@ -39,7 +39,7 @@ export const FALLBACK_POSTS: InstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-1.jpg",
     badgeText: "LATEST REEL",
     title: "Kitchen make over coming together",
     vibe: "Kitchen Transformation ✨",
@@ -58,7 +58,7 @@ export const FALLBACK_POSTS: InstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-2.jpg",
     badgeText: "FEATURED SITE",
     title: "Syokimau Project Done and Dusted",
     vibe: "Turnkey Residence 🏛️",
@@ -77,7 +77,7 @@ export const FALLBACK_POSTS: InstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1541888086425-d81bb19240f5?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-3.jpg",
     badgeText: "CIVIL WORKS",
     title: "Cabro Paving & Heavy Civil Execution",
     vibe: "Exterior & Paving 🏗️",
@@ -122,9 +122,13 @@ export function useInstagramFeed() {
         if (res.ok) {
           const data = await res.json();
           if (data.posts && Array.isArray(data.posts) && data.posts.length > 0) {
+            const live = data.isLive !== false && !data.error;
             setPosts(data.posts.slice(0, 3));
             if (data.profile) setProfile(data.profile);
-            setIsLive(true);
+            setIsLive(live);
+            if (!live && data.error) {
+              setError(data.error);
+            }
             setLoading(false);
             return;
           }

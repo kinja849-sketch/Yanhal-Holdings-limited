@@ -14,23 +14,30 @@ export default function LatestUpdates() {
     return posts.slice(0, 3);
   }, [posts]);
 
-  const handleTogglePlay = (id: string) => {
-    const vid = videoRefs.current[id];
-    if (!vid) return;
+  const handleCardClick = (post: (typeof latestThreePosts)[number]) => {
+    if (post.type === "video" && post.mediaUrl) {
+      const vid = videoRefs.current[post.id];
+      if (!vid) return;
 
-    if (playingId === id && !vid.paused) {
-      vid.pause();
-      setPlayingId(null);
-    } else {
-      // Pause any other playing video so sounds never clash
-      Object.keys(videoRefs.current).forEach((k) => {
-        const other = videoRefs.current[k];
-        if (other && k !== id && !other.paused) {
-          other.pause();
-        }
-      });
-      vid.play().catch(() => {});
-      setPlayingId(id);
+      if (playingId === post.id && !vid.paused) {
+        vid.pause();
+        setPlayingId(null);
+      } else {
+        // Pause any other playing video so sounds never clash
+        Object.keys(videoRefs.current).forEach((k) => {
+          const other = videoRefs.current[k];
+          if (other && k !== post.id && !other.paused) {
+            other.pause();
+          }
+        });
+        vid.play().catch(() => {});
+        setPlayingId(post.id);
+      }
+      return;
+    }
+
+    if (post.postUrl) {
+      window.open(post.postUrl, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -84,7 +91,7 @@ export default function LatestUpdates() {
                 {/* Media Container: Full Video / Photo, Clickable & Playable Inline */}
                 <div 
                   className="relative aspect-[9/16] w-full rounded-2xl overflow-hidden bg-black shadow-2xl border border-white/10 cursor-pointer group"
-                  onClick={() => handleTogglePlay(post.id)}
+                  onClick={() => handleCardClick(post)}
                 >
                   {post.type === "video" && post.mediaUrl ? (
                     <>
@@ -122,10 +129,20 @@ export default function LatestUpdates() {
                 </div>
 
                 {/* Statement Written On The Post */}
-                <div className="pt-1">
+                <div className="pt-1 space-y-2">
                   <p className="text-stone-200 text-sm leading-relaxed whitespace-pre-line font-light">
                     {post.rawCaption || post.caption}
                   </p>
+                  {post.postUrl && (
+                    <a
+                      href={post.postUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-mono uppercase tracking-wider text-[#E0B9A0] hover:text-white transition-colors"
+                    >
+                      View on Instagram ↗
+                    </a>
+                  )}
                 </div>
               </motion.article>
             );

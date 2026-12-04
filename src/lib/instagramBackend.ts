@@ -1,6 +1,3 @@
-import fs from "fs";
-import path from "path";
-
 export interface InstagramRawMedia {
   id: string;
   caption?: string;
@@ -52,6 +49,7 @@ export interface FormattedInstagramPost {
 
 export interface InstagramFeedResponse {
   success: boolean;
+  isLive: boolean;
   profile: InstagramProfile;
   posts: FormattedInstagramPost[];
   lastUpdated: string;
@@ -173,7 +171,7 @@ export const FALLBACK_INSTAGRAM_POSTS: FormattedInstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-1.jpg",
     badgeText: "MAKEOVER",
     title: "Kitchen make over coming together",
     vibe: "Kitchen Transformation ✨",
@@ -192,7 +190,7 @@ export const FALLBACK_INSTAGRAM_POSTS: FormattedInstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-2.jpg",
     badgeText: "FEATURED",
     title: "Syokimau Project Done and Dusted",
     vibe: "Turnkey Residence 🏛️",
@@ -211,7 +209,7 @@ export const FALLBACK_INSTAGRAM_POSTS: FormattedInstagramPost[] = [
     type: "video",
     mediaType: "VIDEO",
     mediaUrl: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1541888086425-d81bb19240f5?q=80&w=800&auto=format&fit=crop",
+    thumbnailUrl: "/showcase/portfolio-3.jpg",
     badgeText: "SITE WORK",
     title: "Cabro Paving & Heavy Civil Execution",
     vibe: "Exterior & Paving 🏗️",
@@ -239,6 +237,7 @@ export async function getInstagramFeed(forceRefresh = false): Promise<InstagramF
     console.warn("[Instagram Service] No INSTAGRAM_ACCESS_TOKEN found in environment.");
     return {
       success: true,
+      isLive: false,
       profile: { id: "28821686714092146", username: "yanhalholdings", media_count: 22 },
       posts: FALLBACK_INSTAGRAM_POSTS,
       lastUpdated: new Date().toISOString(),
@@ -248,32 +247,76 @@ export async function getInstagramFeed(forceRefresh = false): Promise<InstagramF
   }
 
   try {
-    // 1. Fetch Profile
+    const isFacebookGraphToken = token.startsWith("EAA");
+    const defaultIgId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID || process.env.INSTAGRAM_USER_ID || "28821686714092146";
+
+    // 1. Fetch Profile (and resolve IG Business Account ID for EAA... tokens)
     let profile: InstagramProfile = {
-      id: "28821686714092146",
+      id: defaultIgId,
       username: process.env.INSTAGRAM_USERNAME || "yanhalholdings",
       media_count: 22
     };
 
-    try {
-      const profileUrl = `https://graph.instagram.com/me?fields=id,username,account_type,media_count&access_token=${token}`;
-      const profRes = await fetch(profileUrl, { signal: AbortSignal.timeout(6000) });
-      if (profRes.ok) {
-        const profData = await profRes.json();
-        profile = {
-          id: profData.id || profile.id,
-          username: profData.username || profile.username,
-          media_count: profData.media_count,
-          account_type: profData.account_type
-        };
+    if (isFacebookGraphToken) {
+      // Try resolving the connected Instagram Business Account from the Facebook Page token
+      if (!process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID && !process.env.INSTAGRAM_USER_ID) {
+        try {
+          const pagesUrl = `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account{id,username,media_count}&access_token=${token}`;
+          const pagesRes = await fetch(pagesUrl, { signal: AbortSignal.timeout(6000) });
+          if (pagesRes.ok) {
+            const pagesData = await pagesRes.json();
+            const linkedPage = (pagesData.data || []).find((p: any) => p.instagram_business_account?.id);
+            if (linkedPage?.instagram_business_account) {
+              const ig = linkedPage.instagram_business_account;
+              profile = {
+                id: ig.id,
+                username: ig.username || profile.username,
+                media_count: ig.media_count ?? profile.media_count,
+              };
+            }
+          }
+        } catch (pageErr) {
+          console.warn("[Instagram Service] Facebook Page lookup notice:", pageErr);
+        }
       }
-    } catch (profErr) {
-      console.warn("[Instagram Service] Profile lookup notice:", profErr);
+
+      try {
+        const fbProfileUrl = `https://graph.facebook.com/v21.0/${profile.id}?fields=id,username,media_count&access_token=${token}`;
+        const profRes = await fetch(fbProfileUrl, { signal: AbortSignal.timeout(6000) });
+        if (profRes.ok) {
+          const profData = await profRes.json();
+          profile = {
+            id: profData.id || profile.id,
+            username: profData.username || profile.username,
+            media_count: profData.media_count ?? profile.media_count,
+          };
+        }
+      } catch (profErr) {
+        console.warn("[Instagram Service] FB Graph profile lookup notice:", profErr);
+      }
+    } else {
+      try {
+        const profileUrl = `https://graph.instagram.com/me?fields=id,username,account_type,media_count&access_token=${token}`;
+        const profRes = await fetch(profileUrl, { signal: AbortSignal.timeout(6000) });
+        if (profRes.ok) {
+          const profData = await profRes.json();
+          profile = {
+            id: profData.id || profile.id,
+            username: profData.username || profile.username,
+            media_count: profData.media_count,
+            account_type: profData.account_type
+          };
+        }
+      } catch (profErr) {
+        console.warn("[Instagram Service] Profile lookup notice:", profErr);
+      }
     }
 
     // 2. Fetch Media (limit 12)
     const mediaFields = "id,caption,media_type,media_url,permalink,thumbnail_url,timestamp,children{id,media_type,media_url}";
-    const mediaUrl = `https://graph.instagram.com/me/media?fields=${mediaFields}&limit=12&access_token=${token}`;
+    const mediaUrl = isFacebookGraphToken
+      ? `https://graph.facebook.com/v21.0/${profile.id}/media?fields=${mediaFields}&limit=12&access_token=${token}`
+      : `https://graph.instagram.com/me/media?fields=${mediaFields}&limit=12&access_token=${token}`;
     
     const mediaRes = await fetch(mediaUrl, { signal: AbortSignal.timeout(8000) });
     if (!mediaRes.ok) {
@@ -322,6 +365,7 @@ export async function getInstagramFeed(forceRefresh = false): Promise<InstagramF
 
     const response: InstagramFeedResponse = {
       success: true,
+      isLive: true,
       profile,
       posts: formattedPosts,
       lastUpdated: new Date().toISOString(),
@@ -344,6 +388,7 @@ export async function getInstagramFeed(forceRefresh = false): Promise<InstagramF
     // Otherwise return verified fallback archive
     return {
       success: true,
+      isLive: false,
       profile: { id: "28821686714092146", username: "yanhalholdings", media_count: 22 },
       posts: FALLBACK_INSTAGRAM_POSTS,
       lastUpdated: new Date().toISOString(),
